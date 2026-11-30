@@ -18,7 +18,7 @@ internal class DownloadTask(
     companion object {
         private const val VALUE_200 = 200
         private const val VALUE_299 = 299
-        private const val TIME_TO_TRIGGER_PROGRESS = 1500
+        private const val TIME_TO_TRIGGER_PROGRESS = 1000
     }
 
     suspend fun download(

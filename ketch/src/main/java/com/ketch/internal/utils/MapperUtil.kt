@@ -17,6 +17,7 @@ internal fun DownloadEntity.toDownloadModel() =
         status = Status.entries.find { it.name == status } ?: Status.DEFAULT,
         total = totalBytes,
         progress = if (totalBytes.toInt() != 0) ((downloadedBytes * 100) / totalBytes).toInt() else 0,
+        downloadedBytes = downloadedBytes,
         speedInBytePerMs = speedInBytePerMs,
         lastModified = lastModified,
         eTag = eTag,

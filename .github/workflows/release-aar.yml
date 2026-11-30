@@ -1,0 +1,41 @@
+name: Release AAR
+
+on:
+  push:
+    tags:
+      - '*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
+
+      - name: Build ketch AAR
+        run: ./gradlew :ketch:assembleRelease --no-daemon --stacktrace
+
+      - name: Show AAR outputs
+        run: |
+          echo "=== AAR files ==="
+          find . -name "*.aar" -type f || true
+
+      - name: Publish GitHub Release with AAR
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ketch/build/outputs/aar/*.aar
+          generate_release_notes: true
+          fail_on_unmatched_files: true

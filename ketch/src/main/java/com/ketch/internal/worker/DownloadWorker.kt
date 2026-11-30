@@ -88,8 +88,6 @@ internal class DownloadWorker(
                 )?.let { downloadDao.update(it) }
             }
 
-            var progressPercentage = -1
-
             val totalLength = DownloadTask(
                 url = url,
                 path = dirPath,
@@ -120,18 +118,12 @@ internal class DownloadWorker(
                         0
                     }
 
-                    if (progressPercentage != progress) {
-
-                        progressPercentage = progress
-
-                        downloadDao.find(id)?.copy(
-                            downloadedBytes = downloadedBytes,
-                            speedInBytePerMs = speed,
-                            status = Status.PROGRESS.toString(),
-                            lastModified = System.currentTimeMillis()
-                        )?.let { downloadDao.update(it) }
-
-                    }
+                    downloadDao.find(id)?.copy(
+                        downloadedBytes = downloadedBytes,
+                        speedInBytePerMs = speed,
+                        status = Status.PROGRESS.toString(),
+                        lastModified = System.currentTimeMillis()
+                    )?.let { downloadDao.update(it) }
 
                     setProgress(
                         workDataOf(

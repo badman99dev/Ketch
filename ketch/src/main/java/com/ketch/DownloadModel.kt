@@ -13,6 +13,7 @@ package com.ketch
  * @property status Current [Status] of the download
  * @property total Total size of file in bytes
  * @property progress Current download progress in Int between 0 and 100
+ * @property downloadedBytes Bytes downloaded so far (updated every progress tick, not only on % change)
  * @property speedInBytePerMs Current speed of download in bytes per second
  * @property lastModified Last modified time of database for current download (any change update the time)
  * @property eTag ETag of the download file sent by API response headers
@@ -31,6 +32,7 @@ data class DownloadModel(
     val status: Status,
     val total: Long,
     val progress: Int,
+    val downloadedBytes: Long,
     val speedInBytePerMs: Float,
     val lastModified: Long,
     val eTag: String,
