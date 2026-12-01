@@ -65,7 +65,9 @@ internal class DownloadWorker(
                 context = context,
                 notificationConfig = notificationConfig,
                 requestId = id,
-                fileName = fileName
+                fileName = fileName,
+                largeIconPath = downloadRequest.largeIconPath,
+                largeIconFallbackResId = downloadRequest.largeIconFallbackResId
             )
         }
 

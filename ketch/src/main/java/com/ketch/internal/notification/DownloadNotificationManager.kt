@@ -8,6 +8,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
@@ -17,6 +19,7 @@ import com.ketch.internal.utils.DownloadConst
 import com.ketch.internal.utils.NotificationConst
 import com.ketch.internal.utils.TextUtil
 import com.ketch.internal.utils.WorkUtil.removeNotification
+import java.io.File
 
 /**
  * Download notification manager: Responsible for showing the in progress notification for each downloads.
@@ -35,8 +38,15 @@ internal class DownloadNotificationManager(
     private val context: Context,
     private val notificationConfig: NotificationConfig,
     private val requestId: Int,
-    private val fileName: String
+    private val fileName: String,
+    private val largeIconPath: String? = null,
+    private val largeIconFallbackResId: Int = 0
 ) {
+
+    // Best-effort poster: decoded once per manager, then reused for every update.
+    // Missing/unreadable file falls back to the app-provided drawable, and if that
+    // is also unavailable we simply show no large icon (never an error).
+    private val largeIconBitmap: Bitmap? by lazy { decodeLargeIcon() }
 
     private var foregroundInfo: ForegroundInfo? = null
     private val notificationBuilder =
@@ -47,6 +57,33 @@ internal class DownloadNotificationManager(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             createNotificationChannel()
         }
+    }
+
+    /** Poster file first, then the app-provided fallback drawable, else null. */
+    private fun decodeLargeIcon(): Bitmap? = runCatching {
+        val path = largeIconPath?.takeIf { it.isNotBlank() }
+        if (path != null && File(path).exists() && File(path).length() > 0L) {
+            decodeScaled { opts -> BitmapFactory.decodeFile(path, opts) }?.let { return@runCatching it }
+        }
+        if (largeIconFallbackResId != 0) {
+            decodeScaled { opts ->
+                BitmapFactory.decodeResource(context.resources, largeIconFallbackResId, opts)
+            }
+        } else {
+            null
+        }
+    }.getOrNull()
+
+    /** Decodes a downscaled bitmap (keeps notification memory small). */
+    private fun decodeScaled(decoder: (BitmapFactory.Options) -> Bitmap?): Bitmap? {
+        return runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            decoder(bounds)
+            var sample = 1
+            val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+            while (maxDim / sample > 256) sample *= 2
+            decoder(BitmapFactory.Options().apply { inSampleSize = sample })
+        }.getOrNull()
     }
 
     /**
@@ -79,9 +116,11 @@ internal class DownloadNotificationManager(
 
             if (length != 0L) {
                 nb = nb.setContentText(
-                    setContentTextNotification(speedInBPerMs, progress, length)
+                    percentRichText(progress, setContentTextNotification(speedInBPerMs, progress, length))
                 ).setSubText("$progress%")
             }
+
+            largeIconBitmap?.let { nb = nb.setLargeIcon(it) }
 
             foregroundInfo = ForegroundInfo(
                 notificationId,
@@ -158,6 +197,8 @@ internal class DownloadNotificationManager(
             if (length != 0L) {
                 nb = nb.addAction(-1, NotificationConst.PAUSE_BUTTON_TEXT, pendingIntentPause)
             }
+
+            largeIconBitmap?.let { nb = nb.setLargeIcon(it) }
 
             foregroundInfo = ForegroundInfo(
                 notificationId,
@@ -243,10 +284,12 @@ internal class DownloadNotificationManager(
 
         if (length != 0L) {
             builder
-                .setContentText(setContentTextNotification(speedInBPerMs, progress, length))
+                .setContentText(percentRichText(progress, setContentTextNotification(speedInBPerMs, progress, length)))
                 .setSubText("$progress%")
                 .addAction(-1, NotificationConst.PAUSE_BUTTON_TEXT, pendingIntentPause)
         }
+        largeIconBitmap?.let { builder.setLargeIcon(it) }
+
         builder
             .addAction(-1, NotificationConst.CANCEL_BUTTON_TEXT, pendingIntentCancel)
             .setDeleteIntent(pendingIntentDismiss)
@@ -306,6 +349,14 @@ internal class DownloadNotificationManager(
      * @param length total size of progress
      * @return Return the text to be displayed on in-progress download notification
      */
+    /**
+     * Prefixes the visible content text with the percentage. `subText` is not
+     * rendered on several notification layouts (incl. Android 16 progress cards),
+     * so the percentage must live in the content line to always be visible.
+     */
+    private fun percentRichText(progress: Int, details: String): String =
+        if (details.isBlank()) "$progress%" else "$progress% · $details"
+
     private fun setContentTextNotification(
         speedInBPerMs: Float,
         progress: Int,
@@ -326,7 +377,7 @@ internal class DownloadNotificationManager(
         }
 
         if (notificationConfig.showSize && lengthText.isNotEmpty()) {
-            parts.add("total: $lengthText")
+            parts.add(lengthText)
         }
 
         return parts.joinToString(", ")
@@ -357,6 +408,8 @@ internal class DownloadNotificationManager(
                     notificationConfig.smallIcon
                 )
                 putExtra(DownloadConst.KEY_FILE_NAME, fileName)
+                putExtra(DownloadConst.KEY_LARGE_ICON_PATH, largeIconPath)
+                putExtra(DownloadConst.KEY_LARGE_ICON_FALLBACK_RES, largeIconFallbackResId)
                 putExtra(DownloadConst.KEY_LENGTH, totalLength)
                 putExtra(DownloadConst.KEY_REQUEST_ID, requestId)
                 putExtra(NotificationConst.KEY_NOTIFICATION_ID, notificationId)
@@ -390,6 +443,8 @@ internal class DownloadNotificationManager(
                     notificationConfig.smallIcon
                 )
                 putExtra(DownloadConst.KEY_FILE_NAME, fileName)
+                putExtra(DownloadConst.KEY_LARGE_ICON_PATH, largeIconPath)
+                putExtra(DownloadConst.KEY_LARGE_ICON_FALLBACK_RES, largeIconFallbackResId)
                 putExtra(DownloadConst.KEY_REQUEST_ID, requestId)
                 putExtra(NotificationConst.KEY_NOTIFICATION_ID, notificationId)
                 putExtra(DownloadConst.KEY_PROGRESS, currentProgress)
@@ -422,6 +477,8 @@ internal class DownloadNotificationManager(
                     notificationConfig.smallIcon
                 )
                 putExtra(DownloadConst.KEY_FILE_NAME, fileName)
+                putExtra(DownloadConst.KEY_LARGE_ICON_PATH, largeIconPath)
+                putExtra(DownloadConst.KEY_LARGE_ICON_FALLBACK_RES, largeIconFallbackResId)
                 putExtra(DownloadConst.KEY_REQUEST_ID, requestId)
                 putExtra(NotificationConst.KEY_NOTIFICATION_ID, notificationId)
                 action = NotificationConst.ACTION_DOWNLOAD_CANCELLED
@@ -454,6 +511,8 @@ internal class DownloadNotificationManager(
                     notificationConfig.smallIcon
                 )
                 putExtra(DownloadConst.KEY_FILE_NAME, fileName)
+                putExtra(DownloadConst.KEY_LARGE_ICON_PATH, largeIconPath)
+                putExtra(DownloadConst.KEY_LARGE_ICON_FALLBACK_RES, largeIconFallbackResId)
                 putExtra(DownloadConst.KEY_PROGRESS, currentProgress)
                 putExtra(DownloadConst.KEY_REQUEST_ID, requestId)
                 putExtra(NotificationConst.KEY_NOTIFICATION_ID, notificationId)

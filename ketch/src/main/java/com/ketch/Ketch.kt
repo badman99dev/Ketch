@@ -193,6 +193,8 @@ class Ketch private constructor(
         metaData: String = "",
         headers: HashMap<String, String> = hashMapOf(),
         supportPauseResume: Boolean = true,
+        largeIconPath: String? = null,
+        largeIconFallbackResId: Int = 0,
     ): Int {
         val downloadRequest = prepareDownloadRequest(
             url = url,
@@ -202,6 +204,8 @@ class Ketch private constructor(
             headers = headers,
             metaData = metaData,
             supportPauseResume = supportPauseResume,
+            largeIconPath = largeIconPath,
+            largeIconFallbackResId = largeIconFallbackResId,
         )
         downloadManager.downloadAsync(downloadRequest)
         return downloadRequest.id
@@ -226,6 +230,8 @@ class Ketch private constructor(
         metaData: String = "",
         headers: HashMap<String, String> = hashMapOf(),
         supportPauseResume: Boolean = true,
+        largeIconPath: String? = null,
+        largeIconFallbackResId: Int = 0,
     ): Int {
         val downloadRequest = mutex.withLock {
             prepareDownloadRequest(
@@ -236,6 +242,8 @@ class Ketch private constructor(
                 headers = headers,
                 metaData = metaData,
                 supportPauseResume = supportPauseResume,
+                largeIconPath = largeIconPath,
+                largeIconFallbackResId = largeIconFallbackResId,
             )
         }
         downloadManager.download(downloadRequest)
@@ -551,6 +559,8 @@ class Ketch private constructor(
         headers: HashMap<String, String>,
         metaData: String,
         supportPauseResume: Boolean,
+        largeIconPath: String? = null,
+        largeIconFallbackResId: Int = 0,
     ): DownloadRequest {
         require(url.isNotEmpty() && path.isNotEmpty() && fileName.isNotEmpty()) {
             "Missing ${if (url.isEmpty()) "url" else if (path.isEmpty()) "path" else "fileName"}"
@@ -569,6 +579,8 @@ class Ketch private constructor(
             headers = headers,
             metaData = metaData,
             supportPauseResume = supportPauseResume,
+            largeIconPath = largeIconPath?.trim().orEmpty(),
+            largeIconFallbackResId = largeIconFallbackResId,
         )
 
         return downloadRequest

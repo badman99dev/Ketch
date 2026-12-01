@@ -7,6 +7,8 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
@@ -15,6 +17,7 @@ import com.ketch.Ketch
 import com.ketch.internal.utils.DownloadConst
 import com.ketch.internal.utils.NotificationConst
 import com.ketch.internal.utils.TextUtil
+import java.io.File
 
 /**
  * Notification receiver: Responsible for showing the terminating state notification (paused, cancelled, failed)
@@ -103,6 +106,9 @@ internal class NotificationReceiver : BroadcastReceiver() {
                     ?: NotificationConst.DEFAULT_VALUE_NOTIFICATION_SMALL_ICON
             val fileName = intent.extras?.getString(DownloadConst.KEY_FILE_NAME) ?: ""
             val currentProgress = intent.extras?.getInt(DownloadConst.KEY_PROGRESS) ?: 0
+            val largeIconPath = intent.extras?.getString(DownloadConst.KEY_LARGE_ICON_PATH)
+            val largeIconFallbackRes =
+                intent.extras?.getInt(DownloadConst.KEY_LARGE_ICON_FALLBACK_RES) ?: 0
             val requestId =
                 intent.extras?.getInt(DownloadConst.KEY_REQUEST_ID) ?: -1
             val totalLength = intent.extras?.getLong(DownloadConst.KEY_LENGTH)
@@ -217,6 +223,10 @@ internal class NotificationReceiver : BroadcastReceiver() {
                     .setSubText("$currentProgress%")
             }
 
+            loadLargeIcon(context, largeIconPath, largeIconFallbackRes)?.let {
+                notificationBuilder = notificationBuilder.setLargeIcon(it)
+            }
+
             val notification = notificationBuilder
                 .build()
 
@@ -226,6 +236,34 @@ internal class NotificationReceiver : BroadcastReceiver() {
             )
         }
     }
+
+    /** Poster file first, then fallback drawable, else null — never throws. */
+    private fun loadLargeIcon(
+        context: Context,
+        path: String?,
+        fallbackResId: Int
+    ): Bitmap? = runCatching {
+        val file = path?.takeIf { it.isNotBlank() }?.let { File(it) }
+        if (file != null && file.exists() && file.length() > 0L) {
+            decodeScaled { opts -> BitmapFactory.decodeFile(file.absolutePath, opts) }
+                ?.let { return@runCatching it }
+        }
+        if (fallbackResId != 0) {
+            decodeScaled { opts -> BitmapFactory.decodeResource(context.resources, fallbackResId, opts) }
+        } else {
+            null
+        }
+    }.getOrNull()
+
+    private fun decodeScaled(decoder: (BitmapFactory.Options) -> Bitmap?): Bitmap? =
+        runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            decoder(bounds)
+            var sample = 1
+            val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+            while (maxDim / sample > 256) sample *= 2
+            decoder(BitmapFactory.Options().apply { inSampleSize = sample })
+        }.getOrNull()
 
     /**
      * Create notification channel for File downloads
