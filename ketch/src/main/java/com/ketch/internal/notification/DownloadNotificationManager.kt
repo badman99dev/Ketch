@@ -117,7 +117,7 @@ internal class DownloadNotificationManager(
 
             if (length != 0L) {
                 nb = nb.setContentText(
-                    setContentTextNotification(speedInBPerMs, progress, length)
+                    contentLine(speedInBPerMs, progress, length)
                 )
             }
 
@@ -285,7 +285,7 @@ internal class DownloadNotificationManager(
 
         if (length != 0L) {
             builder
-                .setContentText(setContentTextNotification(speedInBPerMs, progress, length))
+                .setContentText(contentLine(speedInBPerMs, progress, length))
                 .addAction(-1, NotificationConst.PAUSE_BUTTON_TEXT, pendingIntentPause)
         }
         largeIconBitmap?.let { builder.setLargeIcon(it) }
@@ -339,6 +339,11 @@ internal class DownloadNotificationManager(
                 .invoke(style, progress)
         }
         return style as Notification.Style
+    }
+
+    private fun contentLine(speedInBPerMs: Float, progress: Int, length: Long): String {
+        val details = setContentTextNotification(speedInBPerMs, progress, length)
+        return listOf(fileName, details).filter { it.isNotBlank() }.joinToString(" · ")
     }
 
     /**
