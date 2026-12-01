@@ -113,11 +113,12 @@ internal class DownloadNotificationManager(
 
             var nb = notificationBuilder
                 .setProgress(DownloadConst.MAX_VALUE_PROGRESS, progress, if (length == 0L) true else false)
+                .setContentTitle("$progress%")
 
             if (length != 0L) {
                 nb = nb.setContentText(
-                    percentRichText(progress, setContentTextNotification(speedInBPerMs, progress, length))
-                ).setSubText("$progress%")
+                    setContentTextNotification(speedInBPerMs, progress, length)
+                )
             }
 
             largeIconBitmap?.let { nb = nb.setLargeIcon(it) }
@@ -188,7 +189,7 @@ internal class DownloadNotificationManager(
 
             var nb = notificationBuilder
                 .setSmallIcon(notificationConfig.smallIcon)
-                .setContentTitle("Downloading $fileName")
+                .setContentTitle("$progress%")
                 .setContentIntent(pendingIntentOpen)
                 .setProgress(DownloadConst.MAX_VALUE_PROGRESS, progress, if (length == 0L) true else false)
                 .setOnlyAlertOnce(true)
@@ -277,15 +278,14 @@ internal class DownloadNotificationManager(
 
         val builder = Notification.Builder(context, NotificationConst.NOTIFICATION_CHANNEL_ID)
             .setSmallIcon(notificationConfig.smallIcon)
-            .setContentTitle("Downloading $fileName")
+            .setContentTitle("$progress%")
             .setContentIntent(pendingIntentOpen)
             .setOnlyAlertOnce(true)
             .setOngoing(true)
 
         if (length != 0L) {
             builder
-                .setContentText(percentRichText(progress, setContentTextNotification(speedInBPerMs, progress, length)))
-                .setSubText("$progress%")
+                .setContentText(setContentTextNotification(speedInBPerMs, progress, length))
                 .addAction(-1, NotificationConst.PAUSE_BUTTON_TEXT, pendingIntentPause)
         }
         largeIconBitmap?.let { builder.setLargeIcon(it) }
@@ -328,7 +328,7 @@ internal class DownloadNotificationManager(
         val style = styleClass.getDeclaredConstructor().newInstance()
         styleClass
             .getMethod("setStyledByProgress", Boolean::class.javaPrimitiveType)
-            .invoke(style, false)
+            .invoke(style, true)
         if (indeterminate) {
             styleClass
                 .getMethod("setProgressIndeterminate", Boolean::class.javaPrimitiveType)
@@ -349,13 +349,6 @@ internal class DownloadNotificationManager(
      * @param length total size of progress
      * @return Return the text to be displayed on in-progress download notification
      */
-    /**
-     * Prefixes the visible content text with the percentage. `subText` is not
-     * rendered on several notification layouts (incl. Android 16 progress cards),
-     * so the percentage must live in the content line to always be visible.
-     */
-    private fun percentRichText(progress: Int, details: String): String =
-        if (details.isBlank()) "$progress%" else "$progress% · $details"
 
     private fun setContentTextNotification(
         speedInBPerMs: Float,
