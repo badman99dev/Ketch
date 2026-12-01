@@ -1,6 +1,7 @@
 package com.ketch.internal.notification
 
 import android.annotation.SuppressLint
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -63,6 +64,14 @@ internal class DownloadNotificationManager(
         length: Long = 0L,
         update: Boolean = false
     ): ForegroundInfo? {
+        // Android 16+ (API 36): build a progress-centric "Live Update" notification.
+        // Reflection keeps this library compiling on compileSdk 34, and any failure
+        // (older device / OEM quirk) silently falls through to the legacy notification.
+        if (Build.VERSION.SDK_INT >= 36) {
+            runCatching { buildLiveUpdateForegroundInfo(progress, speedInBPerMs, length) }
+                .getOrNull()
+                ?.let { return it }
+        }
         if (update) {
 
             var nb = notificationBuilder
@@ -163,6 +172,130 @@ internal class DownloadNotificationManager(
             )
         }
         return foregroundInfo
+    }
+
+    /**
+     * Android 16+ Live Update notification built with the framework
+     * [Notification.ProgressStyle] (created reflectively so the library keeps
+     * compiling on an older compileSdk). Callers must gate on SDK_INT >= 36.
+     */
+    @RequiresApi(36)
+    private fun buildLiveUpdateForegroundInfo(
+        progress: Int,
+        speedInBPerMs: Float,
+        length: Long
+    ): ForegroundInfo {
+        // Open Application (unique download request id in intent)
+        val intentOpen = context.packageManager.getLaunchIntentForPackage(context.packageName)
+        intentOpen?.flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+        intentOpen?.putExtra(DownloadConst.KEY_REQUEST_ID, requestId)
+        val pendingIntentOpen = PendingIntent.getActivity(
+            context.applicationContext,
+            notificationId,
+            intentOpen,
+            PendingIntent.FLAG_IMMUTABLE
+        )
+
+        // Dismiss
+        val intentDismiss = Intent(context, NotificationReceiver::class.java).apply {
+            action = NotificationConst.ACTION_NOTIFICATION_DISMISSED
+        }
+        intentDismiss.putExtra(NotificationConst.KEY_NOTIFICATION_ID, notificationId)
+        val pendingIntentDismiss = PendingIntent.getBroadcast(
+            context.applicationContext,
+            notificationId,
+            intentDismiss,
+            PendingIntent.FLAG_IMMUTABLE
+        )
+
+        // Pause
+        val intentPause = Intent(context, NotificationReceiver::class.java).apply {
+            action = NotificationConst.ACTION_NOTIFICATION_PAUSE_CLICK
+        }
+        intentPause.putExtra(NotificationConst.KEY_NOTIFICATION_ID, notificationId)
+        intentPause.putExtra(DownloadConst.KEY_REQUEST_ID, requestId)
+        val pendingIntentPause = PendingIntent.getBroadcast(
+            context.applicationContext,
+            notificationId,
+            intentPause,
+            PendingIntent.FLAG_IMMUTABLE
+        )
+
+        // Cancel
+        val intentCancel = Intent(context, NotificationReceiver::class.java).apply {
+            action = NotificationConst.ACTION_NOTIFICATION_CANCEL_CLICK
+        }
+        intentCancel.putExtra(NotificationConst.KEY_NOTIFICATION_ID, notificationId)
+        intentCancel.putExtra(DownloadConst.KEY_REQUEST_ID, requestId)
+        val pendingIntentCancel = PendingIntent.getBroadcast(
+            context.applicationContext,
+            notificationId,
+            intentCancel,
+            PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = Notification.Builder(context, NotificationConst.NOTIFICATION_CHANNEL_ID)
+            .setSmallIcon(notificationConfig.smallIcon)
+            .setContentTitle("Downloading $fileName")
+            .setContentIntent(pendingIntentOpen)
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+
+        if (length != 0L) {
+            builder
+                .setContentText(setContentTextNotification(speedInBPerMs, progress, length))
+                .setSubText("$progress%")
+                .addAction(-1, NotificationConst.PAUSE_BUTTON_TEXT, pendingIntentPause)
+        }
+        builder
+            .addAction(-1, NotificationConst.CANCEL_BUTTON_TEXT, pendingIntentCancel)
+            .setDeleteIntent(pendingIntentDismiss)
+            .setStyle(buildProgressStyle(progress, indeterminate = length == 0L))
+
+        // Request promoted ("Live Update") treatment. Non-runtime permission is
+        // declared in the library manifest; user can still disable it in Settings.
+        runCatching {
+            builder.javaClass
+                .getMethod("setRequestPromotedOngoing", Boolean::class.javaPrimitiveType)
+                .invoke(builder, true)
+        }
+        // Status-bar chip text (e.g. "42%").
+        if (length != 0L) {
+            runCatching {
+                builder.javaClass
+                    .getMethod("setShortCriticalText", CharSequence::class.java)
+                    .invoke(builder, "$progress%")
+            }
+        }
+
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        } else {
+            0
+        }
+        return ForegroundInfo(notificationId, builder.build(), type)
+    }
+
+    /**
+     * Builds a [Notification.ProgressStyle] reflectively (API 36). Without explicit
+     * segments the bar defaults to a single 0..100 track, matching our percentage.
+     */
+    private fun buildProgressStyle(progress: Int, indeterminate: Boolean): Notification.Style {
+        val styleClass = Class.forName("android.app.Notification\$ProgressStyle")
+        val style = styleClass.getDeclaredConstructor().newInstance()
+        styleClass
+            .getMethod("setStyledByProgress", Boolean::class.javaPrimitiveType)
+            .invoke(style, false)
+        if (indeterminate) {
+            styleClass
+                .getMethod("setProgressIndeterminate", Boolean::class.javaPrimitiveType)
+                .invoke(style, true)
+        } else {
+            styleClass
+                .getMethod("setProgress", Int::class.javaPrimitiveType)
+                .invoke(style, progress)
+        }
+        return style as Notification.Style
     }
 
     /**

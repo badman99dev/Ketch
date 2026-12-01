@@ -55,6 +55,11 @@ internal class DownloadWorker(
         val headers = downloadRequest.headers
         val supportPauseResume = downloadRequest.supportPauseResume // in case of false, we will not store total length info in DB
 
+        // Notification/Live Update is only republished when the integer percentage changes.
+        // The DB (bytes + speed) still updates every tick, so the in-app card stays live
+        // while the system notification avoids update spam.
+        var lastNotifiedProgress = 0
+
         if (notificationConfig.enabled) {
             downloadNotificationManager = DownloadNotificationManager(
                 context = context,
@@ -131,15 +136,19 @@ internal class DownloadWorker(
                             DownloadConst.KEY_PROGRESS to progress
                         )
                     )
-                    downloadNotificationManager?.sendUpdateNotification(
-                        progress = progress,
-                        speedInBPerMs = speed,
-                        length = length,
-                        update = true
-                    )?.let {
-                        setForeground(
-                            it
-                        )
+                    // Only push a new notification when the whole percentage changes.
+                    if (progress != lastNotifiedProgress) {
+                        lastNotifiedProgress = progress
+                        downloadNotificationManager?.sendUpdateNotification(
+                            progress = progress,
+                            speedInBPerMs = speed,
+                            length = length,
+                            update = true
+                        )?.let {
+                            setForeground(
+                                it
+                            )
+                        }
                     }
                 }
             )
