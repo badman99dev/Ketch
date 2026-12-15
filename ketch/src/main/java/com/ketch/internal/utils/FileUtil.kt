@@ -34,11 +34,13 @@ internal object FileUtil {
             if (b and 0xFF.toByte() < 0x10) hex.append("0")
             hex.append(Integer.toHexString((b and 0xFF.toByte()).toInt()))
         }
-        return hex.toString().hashCode()
+        // Keep the id non-negative: String.hashCode() is signed and can be negative,
+        // and callers treat negative ids as "invalid/failed". Mask the sign bit off.
+        return hex.toString().hashCode() and Int.MAX_VALUE
     }
 
     private fun getUniqueIdFallback(url: String, dirPath: String, fileName: String): Int {
-        return (url.hashCode() * 31 + dirPath.hashCode()) * 31 + fileName.hashCode()
+        return ((url.hashCode() * 31 + dirPath.hashCode()) * 31 + fileName.hashCode()) and Int.MAX_VALUE
     }
 
     fun deleteFileIfExists(path: String, name: String) {
